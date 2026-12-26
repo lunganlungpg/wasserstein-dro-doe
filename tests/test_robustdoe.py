@@ -181,3 +181,32 @@ def test_huber():
     g = R.group_centres(np.r_[y, y + 10], [5, 5])
     assert g[1] - g[0] == pytest.approx(10)
     assert np.allclose(R.group_centres(y, [2, 3], robust=False), [1.5, 107 / 3])
+
+
+def test_seasons_with_missing_yields():
+    rng = np.random.default_rng(8)
+    B = rng.normal(size=(6, 6))
+    E = rng.normal(size=(4000, 6)) @ B.T
+    gaps = np.where(rng.random(E.shape) < 0.1, np.nan, E)
+    # compare what matters: the variance of every contrast between two plots
+    pairs = [(i, j) for i in range(6) for j in range(i)]
+
+    def variances(S):
+        return np.array([S[i, i] + S[j, j] - 2 * S[i, j] for i, j in pairs])
+
+    assert np.allclose(variances(R.moment(gaps)), variances(R.moment(E)), rtol=0.12)
+    assert np.linalg.eigvalsh(R.moment(gaps[:8]))[0] > -1e-9
+    r, score = R.choose_radius(gaps[:12] + 50, [0, 1, 2, 0, 1, 2])
+    assert np.isfinite(list(score.values())).all() and r in score
+
+
+def test_impossible_input_is_reported():
+    S = np.eye(6)
+    with pytest.raises(ValueError, match="negative"):
+        R.optimise(S, [3, 3], -1)
+    with pytest.raises(ValueError, match="negative"):
+        R.worst_risk(np.eye(6), np.eye(6), S, float("nan"))
+    with pytest.raises(ValueError, match="at least one plot"):
+        R.optimise(S, [3, 3, 0], 1)
+    with pytest.raises(ValueError, match="measured together"):
+        R.moment([[1, 2, np.nan], [1, 2, np.nan]])
