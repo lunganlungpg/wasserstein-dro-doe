@@ -1,0 +1,6 @@
+errors,best_control_means,best_control_huber,huber_error,equal_means
+normal,20,20,107,111
+"t, 3 df",20,20,54.8,111
+"t, 2.1 df",24,20,22.1,126
+lognormal,16,16,25.5,109
+5 % outliers,20,20,30.3,112
