@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .ball import Risk, gls, robust_estimator, root
+from .ball import Risk, check_radius, gls, robust_estimator, root
 
 
 @dataclass
@@ -57,8 +57,11 @@ def optimise(
     others empty. Pairs of plots are exchanged, first for a quick criterion (generalised least
     squares with `inflated` S), then, if `exact`, for the worst-case error itself.
     """
+    check_radius(radius)
     S = np.asarray(S, float)
     rng = rng or np.random.default_rng(0)
+    if min(counts) < 1:
+        raise ValueError("every treatment needs at least one plot")
     t, c, n = len(counts), len(S), int(np.sum(counts))
     if n > c:
         raise ValueError("more plots needed than there are")
@@ -112,10 +115,20 @@ def moment(E) -> np.ndarray:
     The mean of each season is removed first, because a season effect hits all treatments alike.
     A common effect of average size is put back: it does not change any contrast, and without
     it the matrix could not be inverted.
+
+    Missing yields (NaN) are allowed: each entry is the mean over the seasons in which both plots
+    were measured, and the result is moved to the nearest valid second moment.
     """
-    E = np.asarray(E, float)
-    E = E - E.mean(1, keepdims=True)
-    S = E.T @ E / len(E)
+    E = np.atleast_2d(np.asarray(E, float))
+    seen = np.isfinite(E)
+    together = seen.T.astype(float) @ seen
+    if not seen.any(1).all() or together.min() < 1:
+        raise ValueError("every two plots must have been measured together in some season")
+    E = np.where(seen, E - np.nanmean(E, 1, keepdims=True), 0)
+    S = E.T @ E / together
+    if not seen.all():
+        w, V = np.linalg.eigh(S)
+        S = (V * np.maximum(w, 0)) @ V.T
     return S + np.trace(S) / S.size
 
 
@@ -131,7 +144,7 @@ def choose_radius(E, treatment, grid=None, L=None) -> tuple[float, dict[float, f
         raise ValueError("at least three seasons are needed")
     u, t = z >= 0, z.max() + 1
     L = contrasts(t) if L is None else np.atleast_2d(L)
-    X, n = np.eye(t)[z[u]], int(u.sum())
+    n = int(u.sum())
     size = np.sqrt(np.trace(moment(E)[np.ix_(u, u)]))
     grid = (
         [size * g for g in (0.05, 0.1, 0.2, 0.35, 0.6, 1.0, 1.7, 3.0)]
@@ -139,9 +152,13 @@ def choose_radius(E, treatment, grid=None, L=None) -> tuple[float, dict[float, f
         else list(grid)
     )
     score = dict.fromkeys(map(float, grid), 0.0)
-    for k in range(len(E)):
-        S = moment(np.delete(E, k, 0))[np.ix_(u, u)]
+    used = [k for k in range(len(E)) if len(set(z[u & np.isfinite(E[k])])) == t]
+    if not used:
+        raise ValueError("no season has a yield for every treatment")
+    for k in used:
+        m = u & np.isfinite(E[k])  # the plots measured in the season that is left out
+        S, X = moment(np.delete(E, k, 0))[np.ix_(m, m)], np.eye(t)[z[m]]
         for r in score:
             C, _ = gls(X, inflated(S, r, n), L)
-            score[r] += float(((C @ E[k, u]) ** 2).sum()) / len(E)
+            score[r] += float(((C @ E[k, m]) ** 2).sum()) / len(used)
     return min(score, key=score.get), score

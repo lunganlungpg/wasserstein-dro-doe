@@ -5,6 +5,11 @@ from dataclasses import dataclass
 import numpy as np
 
 
+def check_radius(radius: float) -> None:
+    if not radius >= 0:
+        raise ValueError("the radius is a distance and cannot be negative")
+
+
 def root(S) -> np.ndarray:
     w, V = np.linalg.eigh(S)
     return (V * np.sqrt(np.maximum(w, 0))) @ V.T
@@ -23,6 +28,7 @@ def worst_case(A, S, radius: float) -> tuple[float, np.ndarray]:
     Holds for every distribution with this second moment, also skewed and heavy-tailed ones.
     Returns the value and the second moment of a distribution that reaches it.
     """
+    check_radius(radius)
     A, S = np.asarray(A, float), np.asarray(S, float)
     a, V = np.linalg.eigh((A + A.T) / 2)
     a = np.maximum(a, 0)
@@ -72,6 +78,7 @@ def robust_estimator(X, S, radius: float, L=None, steps: int = 200, tol: float =
     for the least favourable second moment, which a Frank-Wolfe search finds. radius = 0 is
     plain generalised least squares with S.
     """
+    check_radius(radius)
     X, S = np.asarray(X, float), np.asarray(S, float)
     L = np.eye(X.shape[1]) if L is None else np.atleast_2d(np.asarray(L, float))
     n = len(X)
